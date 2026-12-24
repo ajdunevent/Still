@@ -1,0 +1,25 @@
+[package]
+name = "still-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "still"
+path = "src/main.rs"
+
+[dependencies]
+still-core = { path = "../still-core" }
+still-rest = { path = "../still-rest" }
+gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_5"] }
+webkit6 = "0.6"
+oo7 = "0.7"
+gstreamer = "0.25"
+gstreamer-app = "0.25"
+gstreamer-video = "0.25"
+futures-util = "0.3"
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

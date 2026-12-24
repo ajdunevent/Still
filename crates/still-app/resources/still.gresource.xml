@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/net/dunevent/Still">
+    <file>icons/scalable/actions/box-symbolic.svg</file>
+    <file>icons/scalable/actions/brain-symbolic.svg</file>
+    <file>icons/scalable/actions/heart-filled-symbolic.svg</file>
+    <file>icons/scalable/actions/heart-outline-symbolic.svg</file>
+    <file>icons/scalable/actions/menu-collapse-symbolic.svg</file>
+    <file>icons/scalable/actions/playlist-symbolic.svg</file>
+    <file>icons/scalable/actions/skip-back-15-symbolic.svg</file>
+    <file>icons/scalable/actions/skip-forward-15-symbolic.svg</file>
+    <file>icons/scalable/actions/speaker-symbolic.svg</file>
+    <file>icons/scalable/actions/walking-symbolic.svg</file>
+    <file>icons/scalable/apps/net.dunevent.Still.svg</file>
+    <file>icons/symbolic/apps/net.dunevent.Still-symbolic.svg</file>
+  </gresource>
+</gresources>

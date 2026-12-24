@@ -1,0 +1,16 @@
+[package]
+name = "still-rest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+futures-util = "0.3"
+wreq = { version = "0.16", features = ["cookies", "json", "query", "stream"] }
+wreq-util = "0.2"
+url = { version = "2", features = ["serde"] }

@@ -1,0 +1,53 @@
+{
+    "id": "net.dunevent.Still",
+    "runtime": "org.gnome.Platform",
+    "runtime-version": "51",
+    "sdk": "org.gnome.Sdk",
+    "sdk-extensions": [
+        "org.freedesktop.Sdk.Extension.rust-stable",
+        "org.freedesktop.Sdk.Extension.llvm22"
+    ],
+    "command": "still",
+    "finish-args": [
+        "--share=ipc",
+        "--share=network",
+        "--socket=wayland",
+        "--socket=fallback-x11",
+        "--socket=pulseaudio",
+        "--device=dri",
+        "--own-name=org.mpris.MediaPlayer2.still",
+        "--own-name=org.mpris.MediaPlayer2.still.*"
+    ],
+    "build-options": {
+        "append-path": "/usr/lib/sdk/rust-stable/bin",
+        "env": {
+            "LIBCLANG_PATH": "/usr/lib/sdk/llvm22/lib"
+        }
+    },
+    "modules": [
+        {
+            "name": "still",
+            "buildsystem": "simple",
+            "build-options": {
+                "build-args": ["--share=network"]
+            },
+            "build-commands": [
+                "BINDGEN_EXTRA_CLANG_ARGS=\"-isystem $(/usr/lib/sdk/llvm22/bin/clang -print-resource-dir)/include\" cargo build --release --locked -p still-app -p still-service",
+                "install -Dm755 target/release/still /app/bin/still",
+                "install -Dm755 target/release/still-service /app/bin/still-service",
+                "install -Dm644 -t /app/share/dbus-1/services data/dbus-1/net.dunevent.Still.service data/dbus-1/net.dunevent.Still.Player.service",
+                "install -Dm644 data/net.dunevent.Still.desktop /app/share/applications/net.dunevent.Still.desktop",
+                "install -Dm644 data/net.dunevent.Still.metainfo.xml /app/share/metainfo/net.dunevent.Still.metainfo.xml",
+                "install -Dm644 crates/still-app/resources/icons/scalable/apps/net.dunevent.Still.svg /app/share/icons/hicolor/scalable/apps/net.dunevent.Still.svg",
+                "install -Dm644 crates/still-app/resources/icons/symbolic/apps/net.dunevent.Still-symbolic.svg /app/share/icons/hicolor/symbolic/apps/net.dunevent.Still-symbolic.svg"
+            ],
+            "sources": [
+                {
+                    "type": "dir",
+                    "path": "..",
+                    "skip": [".flatpak", ".flatpak-builder", "target", "dist", ".git", ".no-sync"]
+                }
+            ]
+        }
+    ]
+}

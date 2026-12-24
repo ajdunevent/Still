@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>net.dunevent.Still</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Still</name>
+  <summary>Access your Calm subscription</summary>
+  <description>
+    <p>
+      Still plays Calm's meditations, sleep stories, music, and video in a native app that adapts to
+      desktops and phones.
+    </p>
+    <ul>
+      <li>Calm's animated scenes as app backgrounds, with their sound if you like</li>
+      <li>Background play with no window, using a fraction of the memory</li>
+      <li>Video at any size, from fullscreen to a corner of the window while you browse</li>
+      <li>Favorites, history, and stats that sync with your Calm account</li>
+    </ul>
+    <p>
+      Still is unofficial. It is not affiliated with, authorized by, sponsored by, or endorsed by
+      Calm.com, Inc. It violates Calm's Terms of Service, which could get your account suspended.
+    </p>
+  </description>
+  <url type="homepage">https://dev.dunevent.net/aj/Still</url>
+  <url type="bugtracker">https://dev.dunevent.net/aj/Still/issues</url>
+  <url type="vcs-browser">https://dev.dunevent.net/aj/Still</url>
+  <url type="donation">https://dunevent.net/donate</url>
+  <update_contact>aj@dunevent.net</update_contact>
+  <developer id="net.dunevent">
+    <name translate="no">Still contributors</name>
+  </developer>
+  <launchable type="desktop-id">net.dunevent.Still.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://dev.dunevent.net/aj/Still/raw/branch/main/data/screenshots/wide-themes.png</image>
+      <caption>Dark, Scene, and Light theme modes</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://dev.dunevent.net/aj/Still/raw/branch/main/data/screenshots/narrow-sections.png</image>
+      <caption>The sections on a phone</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://dev.dunevent.net/aj/Still/raw/branch/main/data/screenshots/narrow-playlist.png</image>
+      <caption>A playlist on a phone</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://dev.dunevent.net/aj/Still/raw/branch/main/data/screenshots/narrow-player.png</image>
+      <caption>The player on a phone</caption>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <branding>
+    <color type="primary" scheme_preference="light">#d9c7f5</color>
+    <color type="primary" scheme_preference="dark">#4b2a7a</color>
+  </branding>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <releases>
+    <release version="0.1.0" date="2026-12-23">
+      <description>
+        <p>First release.</p>
+        <ul>
+          <li>Meditations, sleep stories, music, and video, with search and favorites</li>
+          <li>Playlists and albums that play straight through and loop</li>
+          <li>Audio that keeps playing with the window closed, in a small service of its own</li>
+          <li>Video in the player, fullscreen, or in a corner of the window</li>
+          <li>Calm's animated scenes as a theme, with their sound</li>
+          <li>Plays reported to Calm, and your streaks and stats in the app</li>
+        </ul>
+      </description>
+    </release>
+  </releases>
+</component>

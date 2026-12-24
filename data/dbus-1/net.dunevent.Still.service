@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=net.dunevent.Still
+Exec=/app/bin/still --gapplication-service

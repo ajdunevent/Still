@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Still
+GenericName=Calm Client
+Comment=An unofficial Calm client for your favorites
+Exec=still
+Icon=net.dunevent.Still
+Terminal=false
+Categories=AudioVideo;Audio;Player;GTK;
+StartupNotify=true
+StartupWMClass=net.dunevent.Still
