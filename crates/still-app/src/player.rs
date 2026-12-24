@@ -16,6 +16,7 @@ use crate::browse::{byline_button, set_byline};
 use crate::corner::Corner;
 use crate::now_playing::{self, Now};
 use crate::remote::Remote;
+use crate::sleep::SleepTimer;
 use crate::{art, click, favorites, runtime};
 
 const SKIP: f64 = 15.0;
@@ -217,6 +218,7 @@ pub struct Player {
     video_frame: gtk::AspectFrame,
     video_overlay: gtk::Overlay,
     pub corner: Rc<Corner>,
+    sleep: Rc<SleepTimer>,
     video_place: Cell<VideoPlace>,
     fullscreen_button: gtk::Button,
     mini_subtitle: gtk::Label,
@@ -457,6 +459,8 @@ impl Player {
         mini_transport.append(&mini_extra.forward);
         mini_transport.append(&mini_ui.next);
         mini_transport.append(&mini_extra.stop);
+        let sleep = SleepTimer::new();
+        mini_end.append(sleep.mini());
         mini_end.append(&mini_extra.heart);
         mini_end.append(&mini_ui.volume);
         mini_top.append(&mini_transport);
@@ -486,7 +490,8 @@ impl Player {
             title: gtk::Label::builder()
                 .wrap(true)
                 .justify(gtk::Justification::Center)
-                .css_classes(["title-2"])
+                .hexpand(true)
+                .css_classes(["title-4"])
                 .build(),
             play: icon_button("media-playback-start-symbolic", "Play"),
             next: icon_button("media-skip-forward-symbolic", "Next"),
@@ -569,9 +574,10 @@ impl Player {
         let fullscreen_button = icon_button("view-fullscreen-symbolic", "Fullscreen");
         fullscreen_button.set_visible(false);
         extras.append(&fullscreen_button);
-        extras.append(&full_extra.heart);
-        extras.append(&share_button);
-        extras.append(&full_ui.volume);
+        let bottom_row = gtk::CenterBox::new();
+        bottom_row.set_start_widget(Some(sleep.full()));
+        bottom_row.set_center_widget(Some(&extras));
+        bottom_row.set_end_widget(Some(&full_ui.volume));
 
         let (fs_volume, fs_scale, fs_mute) = volume_menu();
         let (fs_progress_row, fs_progress) = progress_row(false);
@@ -602,6 +608,7 @@ impl Player {
         let fs_end = gtk::Box::builder().spacing(6).halign(gtk::Align::Center).build();
         fs_end.append(&fs_extra.heart);
         fs_end.append(&fs_captions);
+        fs_end.append(sleep.fullscreen());
         fs_end.append(&fs_ui.volume);
         fs_end.append(&fs_exit);
         fs_buttons.set_start_widget(Some(&fs_ui.title));
@@ -646,7 +653,13 @@ impl Player {
             .valign(gtk::Align::Center)
             .build();
         column.append(&media_stack);
-        column.append(&full_ui.title);
+        let title_row = gtk::Box::builder().spacing(6).build();
+        full_extra.heart.set_valign(gtk::Align::Center);
+        share_button.set_valign(gtk::Align::Center);
+        title_row.append(&full_extra.heart);
+        title_row.append(&full_ui.title);
+        title_row.append(&share_button);
+        column.append(&title_row);
         let byline = gtk::Box::builder().spacing(2).halign(gtk::Align::Center).build();
         let program_link = byline_button("");
         let byline_dot = gtk::Label::builder().label("·").css_classes(["dim-label"]).build();
@@ -658,7 +671,7 @@ impl Player {
         column.append(&byline);
         column.append(&full_progress_row);
         column.append(&transport);
-        column.append(&extras);
+        column.append(&bottom_row);
         let clamp = adw::Clamp::builder().maximum_size(720).child(&column).build();
         let scroller = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
@@ -720,6 +733,7 @@ impl Player {
             video_frame: video_frame.clone(),
             video_overlay: video_overlay.clone(),
             corner: Corner::new(),
+            sleep,
             video_place: Cell::new(VideoPlace::Player),
             fullscreen_button: fullscreen_button.clone(),
             mini_subtitle,
@@ -780,6 +794,13 @@ impl Player {
             control.set_cursor_from_name(Some("default"));
         }
         self.mini_ui.volume.set_cursor_from_name(Some("default"));
+        self.sleep.mini().set_cursor_from_name(Some("default"));
+        let weak = self.self_ref.clone();
+        self.sleep.connect_chosen(move |sleep| {
+            if let Some(p) = weak.upgrade() {
+                p.send(Command::SetSleep(sleep));
+            }
+        });
         self.mini_ui.progress.scale.set_cursor_from_name(Some("default"));
 
         let hide = with(|p| (p.hooks.hide_full)());
@@ -938,7 +959,8 @@ impl Player {
         let id = glib::timeout_add_local_once(FS_CONTROLS_TIMEOUT, move || {
             let Some(p) = weak.upgrade() else { return };
             p.fs_hide.borrow_mut().take();
-            if p.fullscreen.get() && p.is_playing() {
+            let menu_open = p.sleep.fullscreen().is_active() || p.fs_ui.volume.is_active();
+            if p.fullscreen.get() && p.is_playing() && !menu_open {
                 p.fs_controls.set_reveal_child(false);
                 p.fullscreen_view.set_cursor_from_name(Some("none"));
             } else {
@@ -1119,6 +1141,9 @@ impl Player {
             }
             Source::Remote => self.local().stop(),
         }
+        if let Some(sleep) = self.sleep.get() {
+            self.send(Command::SetSleep(Some(sleep)));
+        }
     }
 
     pub fn set_scene(&self, id: Option<String>) {
@@ -1223,6 +1248,7 @@ impl Player {
                 }
             }
             Event::Unavailable(text) => self.fail_pending(text),
+            Event::Sleep(sleep) => self.sleep.set(*sleep),
             Event::Quit => (self.hooks.quit)(),
         }
     }
@@ -1251,6 +1277,7 @@ impl Player {
         self.captions_button.set_visible(false);
         self.fullscreen_button.set_visible(false);
         self.loop_button.set_visible(false);
+        self.sleep.set_in_list(false);
         self.share_button.set_sensitive(false);
         self.set_heart(None);
         self.set_progress(&Progress { duration: item.duration.unwrap_or(0.0), ..Default::default() });
@@ -1365,6 +1392,7 @@ impl Player {
         self.share_button.set_sensitive(guide.shareable);
         self.set_heart(Some(&guide.id));
         self.loop_button.set_visible(track.through);
+        self.sleep.set_in_list(track.through);
         self.arrange();
         self.update_buttons();
         self.notify();
@@ -1375,6 +1403,7 @@ impl Player {
         (self.hooks.message)("");
         (self.hooks.hide_full)();
         self.set_heart(None);
+        self.sleep.set(None);
         self.arrange();
         self.update_buttons();
         self.notify();

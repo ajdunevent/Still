@@ -17,6 +17,7 @@ Access your Calm subscription in a native, adaptive Linux app.
 - **Expansive library:** including meditations, sleep stories, music, and video.
 - **Scenes:** Calm's animated app backgrounds, with their sound if you like.
 - **Background play:** listen with no window, using a fraction of the memory.
+- **Sleep timer:** drift off with a gentle fade, or finish the track or list first.
 - **Video at the size you need:** from fullscreen dedication to a corner of the window while you browse.
 - **In step with your account:** favorites, history, and stats all sync with Calm.
 

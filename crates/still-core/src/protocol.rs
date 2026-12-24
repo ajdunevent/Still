@@ -19,6 +19,7 @@ pub enum Command {
     SetVolume(f64),
     SetMuted(bool),
     SetScene(Option<String>),
+    SetSleep(Option<Sleep>),
     Stop,
 }
 
@@ -30,7 +31,16 @@ pub enum Event {
     /// Not sent for `SetVolume` or `SetMuted`, whose sender shows it.
     Volume { volume: f64, muted: bool },
     Unavailable(String),
+    Sleep(Option<Sleep>),
     Quit,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Sleep {
+    /// Seconds from now.
+    In(f64),
+    TrackEnd,
+    ListEnd,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

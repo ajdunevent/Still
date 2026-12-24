@@ -19,6 +19,7 @@ mod secrets;
 mod settings;
 mod sidebar;
 mod sign_in;
+mod sleep;
 mod theme;
 
 use std::cell::RefCell;

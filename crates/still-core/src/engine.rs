@@ -9,7 +9,7 @@ use still_rest::{Client, Guide, PlayReport, Program};
 
 use crate::cache::{OpenError, TrackCache};
 use crate::cachesrc::CacheSrc;
-use crate::protocol::{Command, Event, Progress, State, Track};
+use crate::protocol::{Command, Event, Progress, Sleep, State, Track};
 use crate::runtime;
 
 const RESTART_THRESHOLD: Duration = Duration::from_secs(3);
@@ -21,6 +21,9 @@ const BUFFER_LOW: f64 = 0.01;
 /// Seconds, or a tenth of the track if that's less.
 const PREFETCH_LEAD: f64 = 90.0;
 const TICK: Duration = Duration::from_millis(500);
+/// How long the sleep timer takes to fade out.
+const FADE: f64 = 30.0;
+const FADE_STEP: Duration = Duration::from_millis(100);
 
 type Sources = Arc<Mutex<Vec<glib::WeakRef<CacheSrc>>>>;
 type Pending = Arc<Mutex<Option<(Arc<TrackCache>, f64)>>>;
@@ -78,11 +81,29 @@ pub fn set_playbin_flag(playbin: &gst::Element, nick: &str, on: bool) {
     }
 }
 
+#[derive(Clone, Copy)]
+enum SleepAt {
+    /// On `glib::monotonic_time`'s clock.
+    Time(i64),
+    TrackEnd,
+    ListEnd,
+}
+
+fn seconds_until(time: i64) -> f64 {
+    (time - glib::monotonic_time()).max(0) as f64 / 1e6
+}
+
+/// The sleep timer's gain with `left` seconds to go.
+fn fade_gain(left: f64) -> f64 {
+    (left / FADE).clamp(0.0, 1.0).powi(2)
+}
+
 type Listener = Box<dyn Fn(&Event)>;
 
 pub struct Engine {
     me: Weak<Engine>,
     playbin: gst::Element,
+    fade: gst::Element,
     inner: RefCell<Inner>,
     client: RefCell<Option<Client>>,
     scene_id: RefCell<Option<String>>,
@@ -99,6 +120,8 @@ pub struct Engine {
     opening_task: RefCell<Option<glib::JoinHandle<()>>>,
     item_task: RefCell<Option<glib::JoinHandle<()>>>,
     ticking: Cell<bool>,
+    sleep: Cell<Option<SleepAt>>,
+    sleep_task: RefCell<Option<glib::JoinHandle<()>>>,
     bus_watch: RefCell<Option<gst::bus::BusWatchGuard>>,
     pending: Pending,
     staged: Pending,
@@ -126,6 +149,9 @@ impl Engine {
                 set_playbin_flag(&playbin, "text", false);
             }
         }
+        // Fading the playbin's volume would change the one that the sound server remembers.
+        let fade = gst::ElementFactory::make("volume").build().expect("GStreamer's volume element is missing");
+        playbin.set_property("audio-filter", &fade);
         // The "download" flag makes an M4A with its index at the end wait for the entire file,
         // and state changes block on the waiting reads.
         if playbin.find_property("buffer-duration").is_some() {
@@ -200,6 +226,7 @@ impl Engine {
         let engine = Rc::new_cyclic(|me| Self {
             me: me.clone(),
             playbin,
+            fade,
             inner: RefCell::new(Inner { loop_on: true, ..Default::default() }),
             client: RefCell::default(),
             scene_id: RefCell::default(),
@@ -214,6 +241,8 @@ impl Engine {
             opening_task: RefCell::default(),
             item_task: RefCell::default(),
             ticking: Cell::new(false),
+            sleep: Cell::new(None),
+            sleep_task: RefCell::default(),
             bus_watch: RefCell::default(),
             pending,
             staged,
@@ -260,6 +289,7 @@ impl Engine {
             Command::SetVolume(volume) => self.apply_volume(volume),
             Command::SetMuted(muted) => self.playbin.set_property("mute", muted),
             Command::SetScene(id) => *self.scene_id.borrow_mut() = id,
+            Command::SetSleep(sleep) => self.set_sleep(sleep),
             Command::Stop => self.stop(),
         }
     }
@@ -270,6 +300,7 @@ impl Engine {
             Event::Track(self.track()),
             Event::State(self.state()),
             Event::Progress(self.progress.borrow().clone()),
+            Event::Sleep(self.sleep()),
         ]
     }
 
@@ -384,6 +415,60 @@ impl Engine {
         inner.playing || inner.current_cache.as_ref().is_some_and(|c| !c.is_complete() && !c.has_failed())
     }
 
+    fn sleep(&self) -> Option<Sleep> {
+        self.sleep.get().map(|sleep| match sleep {
+            SleepAt::Time(time) => Sleep::In(seconds_until(time)),
+            SleepAt::TrackEnd => Sleep::TrackEnd,
+            SleepAt::ListEnd => Sleep::ListEnd,
+        })
+    }
+
+    pub fn set_sleep(&self, sleep: Option<Sleep>) {
+        if let Some(task) = self.sleep_task.borrow_mut().take() {
+            task.abort();
+        }
+        self.fade.set_property("volume", 1.0);
+        self.sleep.set(sleep.map(|sleep| match sleep {
+            Sleep::In(secs) => SleepAt::Time(glib::monotonic_time() + (secs * 1e6) as i64),
+            Sleep::TrackEnd => SleepAt::TrackEnd,
+            Sleep::ListEnd => SleepAt::ListEnd,
+        }));
+        if let Some(SleepAt::Time(time)) = self.sleep.get() {
+            let me = self.me.clone();
+            let task = glib::spawn_future_local(async move {
+                glib::timeout_future(Duration::from_secs_f64((seconds_until(time) - FADE).max(0.0))).await;
+                loop {
+                    let Some(engine) = me.upgrade() else { return };
+                    let left = seconds_until(time);
+                    if left <= 0.0 {
+                        // Without this, `set_sleep` would abort the task running it.
+                        engine.sleep_task.borrow_mut().take();
+                        engine.set_playing(false);
+                        engine.set_sleep(None);
+                        return;
+                    }
+                    engine.fade.set_property("volume", fade_gain(left));
+                    drop(engine);
+                    glib::timeout_future(FADE_STEP).await;
+                }
+            });
+            *self.sleep_task.borrow_mut() = Some(task);
+        }
+        self.send(Event::Sleep(self.sleep()));
+    }
+
+    /// Whether the sleep timer is due when the current track ends.
+    fn sleeps_after_track(&self) -> bool {
+        match self.sleep.get() {
+            Some(SleepAt::TrackEnd) => true,
+            Some(SleepAt::ListEnd) => {
+                let inner = self.inner.borrow();
+                inner.track.as_ref().is_none_or(|t| !t.through || t.index + 1 == t.program.guides.len())
+            }
+            _ => false,
+        }
+    }
+
     pub fn play(&self, program: Rc<Program>, index: usize, through: bool, pack_id: Option<String>) {
         if program.guides.is_empty() {
             return;
@@ -432,6 +517,10 @@ impl Engine {
     }
 
     fn load_current(&self) {
+        self.load(true);
+    }
+
+    fn load(&self, playing: bool) {
         let (guide, use_fallback, generation) = {
             let mut inner = self.inner.borrow_mut();
             let Some(guide) = inner.guide().cloned() else { return };
@@ -447,7 +536,7 @@ impl Engine {
         self.shut_down();
         {
             let mut inner = self.inner.borrow_mut();
-            inner.playing = true;
+            inner.playing = playing;
             inner.loading = true;
             inner.opening = true;
             inner.error = None;
@@ -554,6 +643,8 @@ impl Engine {
     }
 
     fn on_gapless(&self, guide_id: &str) {
+        // The timer may have been set after the switch was arranged.
+        let sleeps = self.sleeps_after_track();
         self.report(true);
         {
             let mut inner = self.inner.borrow_mut();
@@ -566,6 +657,10 @@ impl Engine {
             inner.next_tried = None;
         }
         self.announce();
+        if sleeps {
+            self.set_playing(false);
+            self.set_sleep(None);
+        }
     }
 
     fn fail(&self, text: &str) {
@@ -613,6 +708,9 @@ impl Engine {
     }
 
     fn next_guide(&self) -> Option<Guide> {
+        if self.sleeps_after_track() {
+            return None;
+        }
         let inner = self.inner.borrow();
         let track = inner.track.as_ref().filter(|t| t.through)?;
         let index = if track.index + 1 < track.program.guides.len() {
@@ -737,11 +835,11 @@ impl Engine {
     pub fn next(&self) {
         if self.state().can_go_next {
             self.report_leaving();
-            self.advance();
+            self.advance(true);
         }
     }
 
-    fn advance(&self) -> bool {
+    fn advance(&self, playing: bool) -> bool {
         let moved = {
             let mut inner = self.inner.borrow_mut();
             inner.on_fallback = false;
@@ -759,7 +857,7 @@ impl Engine {
             }
         };
         if moved {
-            self.load_current();
+            self.load(playing);
         }
         moved
     }
@@ -797,7 +895,11 @@ impl Engine {
 
     fn finish_track(&self) {
         self.report(true);
-        if !self.advance() {
+        let sleeps = self.sleeps_after_track();
+        if sleeps {
+            self.set_sleep(None);
+        }
+        if !self.advance(!sleeps) {
             let _ = self.playbin.set_state(gst::State::Paused);
             self.inner.borrow_mut().playing = false;
             self.seek(0.0);
@@ -947,6 +1049,7 @@ impl Engine {
         };
         *self.progress.borrow_mut() = Progress::default();
         if was_loaded {
+            self.set_sleep(None);
             self.send(Event::Track(None));
             self.send_state();
             self.send_progress();
@@ -957,6 +1060,14 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fades_to_silence() {
+        assert_eq!(fade_gain(3600.0), 1.0);
+        assert_eq!(fade_gain(FADE), 1.0);
+        assert_eq!(fade_gain(FADE / 2.0), 0.25);
+        assert_eq!(fade_gain(0.0), 0.0);
+    }
 
     #[test]
     fn reports_tracks_left_early() {

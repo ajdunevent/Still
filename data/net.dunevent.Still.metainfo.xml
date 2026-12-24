@@ -13,6 +13,7 @@
     <ul>
       <li>Calm's animated scenes as app backgrounds, with their sound if you like</li>
       <li>Background play with no window, using a fraction of the memory</li>
+      <li>A sleep timer that fades out gently, or waits for the end of the track or list</li>
       <li>Video at any size, from fullscreen to a corner of the window while you browse</li>
       <li>Favorites, history, and stats that sync with your Calm account</li>
     </ul>
@@ -62,6 +63,15 @@
     <control>touch</control>
   </supports>
   <releases>
+    <release version="0.2.0" date="2026-12-24">
+      <description>
+        <ul>
+          <li>A sleep timer, for a set time or until the end of the track or list</li>
+          <li>Favorite and share buttons beside the title in the full player, apart from the playback controls</li>
+          <li>Fullscreen video controls that stay up while a menu is open</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-23">
       <description>
         <p>First release.</p>
