@@ -23,7 +23,9 @@ Access your Calm subscription in a native, adaptive Linux app.
 
 <p align="center">
   <img src="data/screenshots/narrow-sections.png" alt="Still's list of sections in a narrow window" width="240">
+  &nbsp;&nbsp;
   <img src="data/screenshots/narrow-playlist.png" alt="A playlist's tracks in a narrow window" width="240">
+  &nbsp;&nbsp;
   <img src="data/screenshots/narrow-player.png" alt="The full player in a narrow window" width="240">
 </p>
 
