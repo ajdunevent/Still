@@ -37,6 +37,10 @@ Access your Calm subscription in a native, adaptive Linux app.
 | --- | --- |
 | x86_64 & aarch64 | aarch64 only |
 
+## Feedback and support
+
+Bugs and ideas are welcome in the [issue tracker](https://dev.dunevent.net/aj/Still/issues). If you would like to support the work, [donations](https://dunevent.net/donate) are appreciated.
+
 ## Disclaimer
 
 **Still is unofficial. It is not affiliated with, authorized by, sponsored by, or endorsed by Calm.com, Inc.** Calm is a trademark of Calm.com, Inc., and all content belongs to Calm and its licensors.
@@ -45,6 +49,10 @@ Access your Calm subscription in a native, adaptive Linux app.
 - **It can break at any time,** because it relies on a private API that Calm may change without notice.
 - **It plays only what your own Calm account includes** and cannot be used to get around a subscription.
 - **Calm doesn't support Still,** so please don't contact them about problems with it.
+
+## AI Disclaimer
+
+This project has relied extensively on AI-assisted development, primarily Anthropic's Claude (various models), under human direction and manual testing.
 
 ## License
 
