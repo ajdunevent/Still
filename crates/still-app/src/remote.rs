@@ -6,8 +6,9 @@ use std::time::Duration;
 
 use gtk::gio::prelude::*;
 use gtk::{gio, glib};
-use still_core::bus::{self, Account};
+use still_core::bus::{self, Account, Peer};
 use still_core::protocol::{Command, Event};
+use still_core::update;
 use still_rest::Client;
 
 const HELLO_TIMEOUT_MS: i32 = 10_000;
@@ -20,6 +21,13 @@ enum Phase {
     Down,
     Connecting,
     Ready,
+    /// The service is from a newer build.
+    Outdated,
+}
+
+enum Failure {
+    Outdated,
+    Other(String),
 }
 
 pub struct Remote {
@@ -33,10 +41,15 @@ pub struct Remote {
     leaving: Cell<bool>,
     on_event: Box<dyn Fn(Event)>,
     on_error: Box<dyn Fn(&str)>,
+    on_outdated: Box<dyn Fn()>,
 }
 
 impl Remote {
-    pub fn new(on_event: impl Fn(Event) + 'static, on_error: impl Fn(&str) + 'static) -> Rc<Self> {
+    pub fn new(
+        on_event: impl Fn(Event) + 'static,
+        on_error: impl Fn(&str) + 'static,
+        on_outdated: impl Fn() + 'static,
+    ) -> Rc<Self> {
         let remote = Rc::new_cyclic(|me| Self {
             me: me.clone(),
             connection: RefCell::default(),
@@ -48,18 +61,29 @@ impl Remote {
             leaving: Cell::new(false),
             on_event: Box::new(on_event),
             on_error: Box::new(on_error),
+            on_outdated: Box::new(on_outdated),
         });
         remote.connect();
         remote
     }
 
     pub fn send(&self, command: Command) {
-        if self.phase.get() == Phase::Ready {
-            self.call("Command", Some(&(bus::encode(&command),).to_variant()));
-        } else {
-            self.waiting.borrow_mut().push(command);
-            self.connect();
+        match self.phase.get() {
+            Phase::Ready => self.call("Command", Some(&(bus::encode(&command),).to_variant())),
+            Phase::Outdated => {
+                if matches!(command, Command::Play { .. } | Command::Open { .. }) {
+                    (self.on_event)(Event::Unavailable(String::new()));
+                }
+            }
+            _ => {
+                self.waiting.borrow_mut().push(command);
+                self.connect();
+            }
         }
+    }
+
+    pub fn is_outdated(&self) -> bool {
+        self.phase.get() == Phase::Outdated
     }
 
     pub fn set_client(&self, client: Option<Client>) {
@@ -142,10 +166,18 @@ impl Remote {
         glib::spawn_future_local(async move {
             match remote.say_hello().await {
                 Ok((number, events)) => remote.ready(number, &events),
-                Err(e) => {
+                Err(Failure::Outdated) => {
+                    eprintln!("[player] the service is from a newer build");
+                    remote.phase.set(Phase::Outdated);
+                    remote.waiting.borrow_mut().clear();
+                    (remote.on_event)(Event::Track(None));
+                    (remote.on_outdated)();
+                }
+                Err(Failure::Other(e)) => {
                     eprintln!("[player] couldn't reach the service: {e}");
                     remote.phase.set(Phase::Down);
                     remote.waiting.borrow_mut().clear();
+                    (remote.on_event)(Event::Track(None));
                     (remote.on_error)(&format!("Still's player didn't start: {e}"));
                 }
             }
@@ -190,9 +222,8 @@ impl Remote {
         if self.phase.get() != Phase::Ready || self.leaving.get() {
             return;
         }
-        eprintln!("[player] the service went away; starting it again");
+        eprintln!("[player] the service went away; looking for the next one");
         self.phase.set(Phase::Down);
-        (self.on_event)(Event::Track(None));
         self.connect();
     }
 
@@ -233,16 +264,22 @@ impl Remote {
         Ok(connection)
     }
 
-    async fn say_hello(&self) -> Result<(u64, String), String> {
-        let connection = self.bus().await.map_err(|e| e.message().to_string())?;
+    async fn say_hello(&self) -> Result<(u64, String), Failure> {
+        let connection = self.bus().await.map_err(|e| Failure::Other(e.message().to_string()))?;
         let mut error = String::new();
         for attempt in 0..HELLO_ATTEMPTS {
             if attempt > 0 {
                 glib::timeout_future(Duration::from_millis(300)).await;
             }
             match hello(&connection).await {
-                Ok((build, number, events)) if build == bus::BUILD => return Ok((number, events)),
-                Ok((build, ..)) => {
+                Ok((build, number, events)) => {
+                    match bus::peer(&build) {
+                        Peer::Same => return Ok((number, events)),
+                        // It restarts by itself at a moment that isn't noticed.
+                        Peer::Older if update::is_flatpak() => return Ok((number, events)),
+                        Peer::Newer => return Err(Failure::Outdated),
+                        _ => {}
+                    }
                     eprintln!("[player] replacing the service from build {build}");
                     error = "another version is still running".into();
                     let flags = gio::DBusCallFlags::NO_AUTO_START;
@@ -258,7 +295,7 @@ impl Remote {
                 Err(e) => error = e.message().to_string(),
             }
         }
-        Err(error)
+        Err(Failure::Other(error))
     }
 }
 
@@ -269,7 +306,7 @@ async fn hello(connection: &gio::DBusConnection) -> Result<(String, u64, String)
             bus::PATH,
             bus::INTERFACE,
             "Hello",
-            Some(&(bus::BUILD,).to_variant()),
+            Some(&(bus::build(),).to_variant()),
             None,
             gio::DBusCallFlags::NONE,
             HELLO_TIMEOUT_MS,

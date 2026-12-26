@@ -2047,7 +2047,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "still-app"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "futures-util",
  "gstreamer",
@@ -2066,9 +2066,10 @@ dependencies = [
 
 [[package]]
 name = "still-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "futures-util",
+ "gio",
  "glib",
  "gstreamer",
  "gstreamer-base",
@@ -2081,7 +2082,7 @@ dependencies = [
 
 [[package]]
 name = "still-rest"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "futures-util",
  "serde",
@@ -2095,11 +2096,14 @@ dependencies = [
 
 [[package]]
 name = "still-service"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
+ "futures-channel",
  "gio",
  "glib",
  "gstreamer",
+ "rustix",
+ "serde",
  "serde_json",
  "still-core",
  "still-rest",

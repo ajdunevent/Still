@@ -1,9 +1,10 @@
 //! Without this, the desktop may offer to stop a windowless Flatpak.
 
 use gio::prelude::*;
+use still_core::update;
 
 pub fn request() {
-    if !std::path::Path::new("/.flatpak-info").exists() {
+    if !update::is_flatpak() {
         return;
     }
     glib::spawn_future_local(async {

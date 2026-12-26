@@ -9,6 +9,9 @@ repository.workspace = true
 still-core = { path = "../still-core" }
 still-rest = { path = "../still-rest" }
 gio = { version = "0.22", features = ["v2_80"] }
+futures-channel = "0.3"
 glib = { version = "0.22", features = ["v2_80"] }
 gstreamer = "0.25"
+rustix = { version = "1", features = ["fs"] }
+serde = { workspace = true }
 serde_json = { workspace = true }

@@ -9,7 +9,7 @@ use still_rest::{Client, Guide, PlayReport, Program};
 
 use crate::cache::{OpenError, TrackCache};
 use crate::cachesrc::CacheSrc;
-use crate::protocol::{Command, Event, Progress, Sleep, State, Track};
+use crate::protocol::{Command, Event, Progress, Saved, Sleep, State, Track};
 use crate::runtime;
 
 const RESTART_THRESHOLD: Duration = Duration::from_secs(3);
@@ -41,6 +41,8 @@ struct Inner {
     loading: bool,
     /// The playbin has no URI yet, so its state can't change.
     opening: bool,
+    /// Restored, and not loaded until it plays.
+    dormant: bool,
     error: Option<String>,
     buffering: bool,
     reported: bool,
@@ -316,6 +318,12 @@ impl Engine {
         self.inner.borrow().playing
     }
 
+    /// Paused, with nothing on its way to or from Calm.
+    pub fn is_idle(&self) -> bool {
+        let state = self.state();
+        !state.playing && !state.waiting && self.item_task.borrow().is_none() && !self.is_reporting()
+    }
+
     pub fn is_reporting(&self) -> bool {
         self.reports_sending.get() > 0
     }
@@ -332,6 +340,9 @@ impl Engine {
     }
 
     pub fn position(&self) -> Option<Duration> {
+        if self.inner.borrow().dormant {
+            return Some(Duration::from_secs_f64(self.progress.borrow().position));
+        }
         self.playbin.query_position::<gst::ClockTime>().map(|t| Duration::from_nanos(t.nseconds()))
     }
 
@@ -539,6 +550,7 @@ impl Engine {
             inner.playing = playing;
             inner.loading = true;
             inner.opening = true;
+            inner.dormant = false;
             inner.error = None;
             inner.resume_at = None;
             inner.buffering = false;
@@ -683,6 +695,10 @@ impl Engine {
         self.inner.borrow().error.is_some()
     }
 
+    fn is_unloaded(&self) -> bool {
+        self.has_failed() || self.inner.borrow().dormant
+    }
+
     fn set_progress(&self, position: f64, duration: f64) {
         let mut progress = self.progress.borrow_mut();
         progress.position = position;
@@ -796,7 +812,7 @@ impl Engine {
             }
             (!inner.playing, inner.buffering, inner.opening)
         };
-        if playing && self.has_failed() {
+        if playing && self.is_unloaded() {
             let resume_at = self.inner.borrow().resume_at;
             self.load_current();
             if let Some(at) = resume_at.filter(|at| *at > 0.0) {
@@ -886,7 +902,7 @@ impl Engine {
             let progress = self.progress.borrow();
             (progress.position + by, progress.duration)
         };
-        if target >= end && !self.has_failed() {
+        if target >= end && !self.is_unloaded() {
             self.finish_track();
         } else {
             self.seek(target.min(end));
@@ -914,7 +930,7 @@ impl Engine {
         let secs = secs.max(0.0);
         // GStreamer reports no position until the seek's data arrives.
         self.set_progress(secs, 0.0);
-        if self.has_failed() {
+        if self.is_unloaded() {
             self.inner.borrow_mut().resume_at = Some(secs);
         } else {
             let target = gst::ClockTime::from_nseconds((secs * 1e9) as u64);
@@ -1031,6 +1047,49 @@ impl Engine {
                 eprintln!("[player] play report failed: {e}");
             }
         });
+    }
+
+    pub fn save(&self) -> Saved {
+        let position = self.position().map_or(self.progress.borrow().position, |p| p.as_secs_f64());
+        let inner = self.inner.borrow();
+        Saved {
+            track: inner.track.clone(),
+            playing: inner.playing,
+            loop_on: inner.loop_on,
+            muted: self.playbin.property("mute"),
+            position: inner.resume_at.unwrap_or(position),
+            duration: self.progress.borrow().duration,
+            reported: inner.reported,
+            scene_id: self.scene_id.borrow().clone(),
+            sleep: self.sleep(),
+        }
+    }
+
+    pub fn restore(&self, saved: Saved) {
+        {
+            let mut inner = self.inner.borrow_mut();
+            inner.dormant = saved.track.is_some();
+            inner.track = saved.track;
+            inner.loop_on = saved.loop_on;
+            inner.reported = saved.reported;
+            inner.resume_at = Some(saved.position);
+        }
+        *self.scene_id.borrow_mut() = saved.scene_id;
+        self.playbin.set_property("mute", saved.muted);
+        self.set_progress(saved.position, saved.duration);
+        self.set_sleep(saved.sleep);
+        self.send(Event::Track(self.track()));
+        self.send_state();
+        self.send_progress();
+        if saved.playing {
+            self.toggle();
+        }
+    }
+
+    /// Leaves the track without a report, since the next service goes on with it.
+    pub fn let_go(&self) {
+        self.inner.borrow_mut().reported = true;
+        self.stop();
     }
 
     pub fn stop(&self) {

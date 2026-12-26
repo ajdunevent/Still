@@ -111,6 +111,8 @@ pub struct Hooks {
     pub raise: Box<dyn Fn()>,
     pub quit: Box<dyn Fn()>,
     pub set_fullscreen: Box<dyn Fn(bool)>,
+    /// The service is from a newer build, so only video plays.
+    pub outdated: Box<dyn Fn()>,
 }
 
 #[derive(Default)]
@@ -692,7 +694,7 @@ impl Player {
             mini,
             page,
             remote: {
-                let (on_event, on_error) = (me.clone(), me.clone());
+                let (on_event, on_error, on_outdated) = (me.clone(), me.clone(), me.clone());
                 Remote::new(
                     move |event| {
                         if let Some(p) = on_event.upgrade() {
@@ -703,6 +705,11 @@ impl Player {
                         if let Some(p) = on_error.upgrade() {
                             p.on_event(Source::Remote, &Event::Unavailable(text.to_string()));
                             (p.hooks.message)(text);
+                        }
+                    },
+                    move || {
+                        if let Some(p) = on_outdated.upgrade() {
+                            (p.hooks.outdated)();
                         }
                     },
                 )
@@ -1592,6 +1599,10 @@ impl Player {
 
     pub fn is_reporting(&self) -> bool {
         self.local.get().is_some_and(|l| l.is_reporting())
+    }
+
+    pub fn is_outdated(&self) -> bool {
+        self.remote.is_outdated()
     }
 
     /// Includes an item being fetched.

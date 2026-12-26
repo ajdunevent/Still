@@ -7,6 +7,7 @@ repository.workspace = true
 
 [dependencies]
 still-rest = { path = "../still-rest" }
+gio = { version = "0.22", features = ["v2_80"] }
 glib = { version = "0.22", features = ["v2_80"] }
 gstreamer = "0.25"
 gstreamer-base = "0.25"

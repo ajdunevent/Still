@@ -29,7 +29,7 @@ use std::time::Duration;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 pub use still_core::runtime;
-use still_core::local_timezone;
+use still_core::{local_timezone, update};
 use still_rest::{Account, ApiError, Client, Session, DEFAULT_USER_AGENT};
 
 use player::Player;
@@ -114,7 +114,17 @@ pub struct App {
 
 fn main() -> glib::ExitCode {
     gstreamer::init().expect("GStreamer failed to initialize");
-    let app = adw::Application::builder().application_id(APP_ID).build();
+    let app = adw::Application::builder()
+        .application_id(APP_ID)
+        .flags(gio::ApplicationFlags::ALLOW_REPLACEMENT)
+        .build();
+    app.connect_name_lost(|_| match APP.with(|a| a.borrow().clone()) {
+        Some(ui) => {
+            ui.leave();
+            true
+        }
+        None => false,
+    });
     app.connect_startup(|_| {
         let bytes = glib::Bytes::from_static(include_bytes!(concat!(env!("OUT_DIR"), "/still.gresource")));
         gio::resources_register(&gio::Resource::from_data(&bytes).expect("bundled resources are corrupt"));
@@ -264,6 +274,11 @@ impl App {
                         a.hide_player();
                         a.open_narrator(id, name);
                         a.split_view.set_show_content(true);
+                    }
+                }),
+                outdated: Box::new(|| {
+                    if let Some(app) = APP.with(|a| a.borrow().clone()) {
+                        app.show_outdated();
                     }
                 }),
                 raise: Box::new(move || {
@@ -501,12 +516,33 @@ impl App {
             if app.window.is_visible() {
                 return;
             }
-            if app.player.is_loaded() && !app.player.has_video() && settings::get().enable_background_play {
+            if app.player.is_outdated() {
+                app.leave();
+            } else if app.player.is_loaded() && !app.player.has_video() && settings::get().enable_background_play {
                 app.finish(false);
             } else {
                 app.quit();
             }
         });
+    }
+
+    /// Ends the window without ending the service.
+    fn leave(self: &Rc<Self>) {
+        self.window.set_visible(false);
+        self.player.stop();
+        self.finish(true);
+    }
+
+    fn show_outdated(&self) {
+        let reopen: Rc<dyn Fn()> = Rc::new(|| {
+            glib::spawn_future_local(async {
+                if let Err(e) = update::start_installed("still", "--gapplication-replace").await {
+                    eprintln!("[update] couldn't reopen: {e}");
+                    message::source().set_title("Still couldn't reopen. Close it, then open it again.");
+                }
+            });
+        });
+        self.show_message("Still was updated. Reopen it to use the new version.", Some(("Reopen", reopen)));
     }
 
     pub fn quit(self: &Rc<Self>) {
@@ -620,6 +656,12 @@ impl App {
     }
 
     pub fn set_message(self: &Rc<Self>, text: &str, action: Option<(&str, Rc<dyn Fn()>)>) {
+        if !self.player.is_outdated() {
+            self.show_message(text, action);
+        }
+    }
+
+    fn show_message(&self, text: &str, action: Option<(&str, Rc<dyn Fn()>)>) {
         let banner = message::source();
         banner.set_title(text);
         match action {

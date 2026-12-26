@@ -81,3 +81,18 @@ pub struct Progress {
     /// Of the last `Seek` taken into account.
     pub serial: u64,
 }
+
+/// The player's state, for the service that takes over.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Saved {
+    pub track: Option<Track>,
+    pub playing: bool,
+    pub loop_on: bool,
+    pub muted: bool,
+    pub position: f64,
+    pub duration: f64,
+    /// Calm was told about this play.
+    pub reported: bool,
+    pub scene_id: Option<String>,
+    pub sleep: Option<Sleep>,
+}

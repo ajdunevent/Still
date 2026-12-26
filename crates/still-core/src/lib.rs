@@ -7,6 +7,7 @@ pub mod engine;
 pub mod mpris;
 pub mod protocol;
 pub mod retry;
+pub mod update;
 
 use std::sync::OnceLock;
 
